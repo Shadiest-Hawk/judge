@@ -1,0 +1,11 @@
+# Python-generated files
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual environments and tooling caches
+.venv/
+.pytest_cache/
+
+# Local runtime data
+app/submissions.json
