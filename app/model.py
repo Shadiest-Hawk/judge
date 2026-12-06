@@ -1,5 +1,6 @@
 from enum import Enum
 
+
 # here str and Enum are inherited in class Verdict
 # this is python syntax
 # verdict = Verdict.PENDING
