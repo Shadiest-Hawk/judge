@@ -136,3 +136,16 @@ Keep [CHANGELOG.md](CHANGELOG.md) in the repository as the public record of ship
 ## Agent Skills
 
 Workflow skills are tracked in `.agents/skills/` (with `.claude/skills/` symlinks and `skills-lock.json`). Package-provided skills such as `.agents/skills/fastapi` and `.agents/skills/library-skills/` are local tooling managed by the Library Skills tool and are ignored by Git; they are not installed by `uv` itself. Install or refresh package skills with `uvx library-skills` after setting up project dependencies. None of the agent skills are required to run MiniJudge.
+
+`skills-lock.json` is committed on purpose: it records the exact source repository, commit, and content hash for every project skill, so the same skill versions can be restored on any machine instead of drifting to whatever is latest upstream. The skill files under `.agents/skills/` are committed too, so a fresh clone works without running anything; use the lock file to restore or repair a local copy, and commit the updated lock file together with `.agents/skills/` after an update:
+
+```bash
+# Restore/repair project skills from skills-lock.json and link them for your agents
+npx skills install --agent antigravity antigravity-cli codex opencode claude-code
+
+# List project skills and their tracked status
+npx skills list
+
+# Update project skills to newer versions (then commit skills-lock.json + .agents/skills/)
+npx skills update -p
+```
