@@ -5,6 +5,8 @@ from enum import Enum
 # this is python syntax
 # verdict = Verdict.PENDING
 class Verdict(str, Enum):
+    """Lifecycle and evaluation states for a code submission."""
+
     PENDING = "Pending"
     ACCEPTED = "Accepted"
     WRONG_ANSWER = "Wrong Answer"

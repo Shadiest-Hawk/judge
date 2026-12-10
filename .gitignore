@@ -9,3 +9,18 @@ __pycache__/
 
 # Local runtime data
 app/submissions.json
+
+# db files
+*.db
+*.db-wal
+*.db-shm
+
+# Scratch learning experiments
+experiment/
+
+# Private learning roadmap and original prompt
+/plan.md
+/prompt.md
+
+# Locally installed agent skills (including package-provided symlinks)
+/.agents/
