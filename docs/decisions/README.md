@@ -13,7 +13,7 @@ This directory records the significant technical decisions made for MiniJudge, w
 | ADR | Title | Status | Implemented? |
 |---|---|---|---|
 | [ADR-001](001-fastapi-and-pydantic-for-api.md) | Use FastAPI and Pydantic for the HTTP API | Accepted | Yes (`app/main.py`) |
-| [ADR-002](002-temporary-json-store-before-sqlite.md) | Use a Temporary JSON-Backed Dict Store Before SQLite | Accepted | Yes (`app/store.py`) — to be superseded in Level 4 |
+| [ADR-002](002-temporary-json-store-before-sqlite.md) | Use a Temporary JSON-Backed Dict Store Before SQLite | Superseded by [ADR-004](004-sqlite-with-raw-sql-for-persistence.md) | No (`app/store.py` retired in Level 4) |
 | [ADR-003](003-standalone-cpp-judge-and-host-execution-boundary.md) | Build Standalone C++17 Judging Module and Enforce Host-Execution Boundary | Accepted | Yes (`app/judge.py`, `app/problems.py`) |
-| [ADR-004](004-sqlite-with-raw-sql-for-persistence.md) | Use SQLite with Raw SQL Instead of PostgreSQL or an ORM | Accepted | Planned (Level 4) |
+| [ADR-004](004-sqlite-with-raw-sql-for-persistence.md) | Use SQLite with Raw SQL Instead of PostgreSQL or an ORM | Accepted | Yes (`app/database.py`) |
 | [ADR-005](005-docker-sandbox-and-polling-worker.md) | Use Single-Container Docker Sandbox and Separate Polling Worker | Accepted | Planned (Levels 6–7) |

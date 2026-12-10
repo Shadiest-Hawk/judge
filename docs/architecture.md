@@ -1,16 +1,16 @@
 # MiniJudge Architecture
 
-This document describes what is **currently implemented** in MiniJudge (Levels 0–3) and how it evolves into the **target architecture** (Levels 4–9). The detailed learning roadmap is maintained privately.
+This document describes what is **currently implemented** in MiniJudge (Levels 0–4) and how it evolves into the **target architecture** (Levels 5–9). The detailed learning roadmap is maintained privately.
 
-## 1. Current Architecture (Levels 0–3)
+## 1. Current Architecture (Levels 0–4)
 
 Right now, the HTTP API and the C++17 judge are intentionally **disconnected**:
 
 ```mermaid
 flowchart LR
-    subgraph HTTP["HTTP API (Levels 0–1)"]
-        Main["app/main.py<br/>FastAPI + SubmissionRequest"] --> Store["app/store.py<br/>dict + app/submissions.json"]
-        Store --> Model["app/model.py<br/>Verdict enum"]
+    subgraph HTTP["HTTP API & Persistence (Levels 0–1, 4)"]
+        Main["app/main.py<br/>FastAPI + SubmissionRequest"] --> DB["app/database.py<br/>sqlite3 + WAL mode"]
+        DB --> Model["app/model.py<br/>Verdict enum"]
     end
 
     subgraph Judge["Standalone Judge (Level 3 — Trusted Programs Only)"]
@@ -24,9 +24,9 @@ flowchart LR
 
 | Module | Responsibility | Notes / Constraints |
 |---|---|---|
-| [app/main.py](../app/main.py) | FastAPI app (`GET /`, `GET /health`, `POST /submissions`, `GET /submissions`, `GET /submissions/{submission_id}`) and `SubmissionRequest` validation | `POST /submissions` returns `201 Created`; never compiles or executes submitted code |
-| [app/model.py](../app/model.py) | `Verdict` string enum (`Pending`, `Accepted`, `Wrong Answer`, `Compile Error`, `Runtime Error`, `Time Limit Exceeded`, `Output Limit Exceeded`) | Shared verdict vocabulary across store and judge |
-| [app/store.py](../app/store.py) | Temporary submission dictionary persisted to `app/submissions.json` | Single-process only; loads JSON once on import and rewrites full file on write ([ADR-002](decisions/002-temporary-json-store-before-sqlite.md)) |
+| [app/main.py](../app/main.py) | FastAPI app (`GET /`, `GET /health`, `POST /submissions`, `GET /submissions`, `GET /submissions/{submission_id}`), lifespan DB init, and `SubmissionRequest` validation | `POST /submissions` returns `201 Created`; never compiles or executes submitted code |
+| [app/model.py](../app/model.py) | `Verdict` string enum (`Pending`, `Judging`, `Accepted`, `Wrong Answer`, `Compile Error`, `Runtime Error`, `Time Limit Exceeded`, `Output Limit Exceeded`) | Shared verdict vocabulary across persistence and judge |
+| [app/database.py](../app/database.py) | SQLite persistence (`init_db`, `save_submission`, `get_submission`, `update_verdict`, `list_submissions`, `claim_pending_submission`) | Raw parameterized SQL, WAL mode (`PRAGMA journal_mode=WAL`), and `BEGIN IMMEDIATE` atomic claiming ([ADR-004](decisions/004-sqlite-with-raw-sql-for-persistence.md)); supersedes `app/store.py` |
 | [app/problems.py](../app/problems.py) | Immutable `TestCase` and `Problem` dataclasses (`"1"` A+B Problem, `"2"` Hello World, `"3"` Sum of Array) | Hardcoded in-memory dictionary (`PROBLEMS`) |
 | [app/judge.py](../app/judge.py) | `judge_submission()`, `normalize_output()`, `JudgeResult`, `TestCaseResult` | Compiles once (`30s` compile timeout), stops on first non-`Accepted` case, uses `TemporaryDirectory`. **Trusted programs only** ([ADR-003](decisions/003-standalone-cpp-judge-and-host-execution-boundary.md)) |
 
@@ -53,9 +53,9 @@ Note: `Verdict.OUTPUT_LIMIT_EXCEEDED` is defined in `app/model.py`, while bounde
 
 ---
 
-## 2. Target Architecture (Levels 4–9)
+## 2. Target Architecture (Levels 5–9)
 
-As Levels 4–8 are implemented, the two halves will connect safely through SQLite and Docker:
+As Levels 5–8 are implemented, the two halves will connect safely through SQLite and Docker:
 
 ```mermaid
 flowchart LR
@@ -70,7 +70,7 @@ flowchart LR
 ```
 
 Planned milestones and doc triggers:
-- **Level 4 (SQLite):** Add `app/database.py`, retire `app/store.py`, mark [ADR-002](decisions/002-temporary-json-store-before-sqlite.md) as superseded by [ADR-004](decisions/004-sqlite-with-raw-sql-for-persistence.md).
+- **Level 4 (SQLite — Completed):** Added `app/database.py`, retired `app/store.py`, marked [ADR-002](decisions/002-temporary-json-store-before-sqlite.md) as superseded by [ADR-004](decisions/004-sqlite-with-raw-sql-for-persistence.md).
 - **Level 5 (Submission Management API):** Add `GET /problems`, `GET /problems/{id}` (hiding `expected_output`), pagination on `GET /submissions`, and Pydantic response models. Update README API table and `docs/architecture.md`.
 - **Level 6 (Docker Sandbox):** Add `sandbox/Dockerfile`, `sandbox/judge-run.sh`, `run_in_sandbox()` with `MINIJUDGE_USE_SANDBOX`, and `tests/test_sandbox.py` (including `OUTPUT_LIMIT_EXCEEDED`). Update security section and [ADR-005](decisions/005-docker-sandbox-and-polling-worker.md) implementation status.
 - **Level 7 (Worker Process):** Add `app/worker.py` and `Makefile`; change `POST /submissions` to `202 Accepted`. Update README quick start, API status codes, and architecture diagram.

@@ -4,15 +4,15 @@ MiniJudge is an incremental backend engineering project for building a C++17 pro
 
 ## Current Status
 
-MiniJudge is being built in levels. Currently, **Levels 0–3** are implemented (API skeleton, temporary JSON store, standalone C++17 judge module for trusted test programs), while **Levels 4–9** (SQLite persistence, Docker sandbox isolation, polling worker, error recovery, and benchmarking) are planned. The detailed learning roadmap and original project prompt are maintained privately and are not part of this repository.
+MiniJudge is being built in levels. Currently, **Levels 0–4** are implemented (API skeleton, SQLite submission persistence, standalone C++17 judge module for trusted test programs), while **Levels 5–9** (expanded management API, Docker sandbox isolation, polling worker, error recovery, and benchmarking) are planned. The detailed learning roadmap and original project prompt are maintained privately and are not part of this repository.
 
 | Level | Scope | Status | Key Files |
 |---|---|---|---|
 | **0** | FastAPI app, Pydantic validation, `/submissions` endpoints | Done | [app/main.py](app/main.py) |
-| **1** | `Verdict` enum, UUIDs, temporary submission store | Done | [app/model.py](app/model.py), [app/store.py](app/store.py) |
+| **1** | `Verdict` enum, UUIDs, temporary submission store (superseded by Level 4) | Done | [app/model.py](app/model.py) |
 | **2** | `subprocess` compilation, stdin/stdout, timeouts, exit codes | Done | Local scratch experiments (`experiment/`, gitignored) |
 | **3** | Standalone C++17 judging module & problem catalogue | Done | [app/judge.py](app/judge.py), [app/problems.py](app/problems.py), [tests/test_judge.py](tests/test_judge.py) |
-| **4** | SQLite persistence (`sqlite3`, raw SQL, WAL, atomic claim) | Planned | — |
+| **4** | SQLite persistence (`sqlite3`, raw SQL, WAL, atomic claim) | Done | [app/database.py](app/database.py), [tests/test_database.py](tests/test_database.py) |
 | **5** | Storage-only Submission Management API (`/problems`, pagination) | Planned | — |
 | **6** | Docker sandbox isolation (`minijudge-sandbox`) | Planned | — |
 | **7** | Separate polling worker process (first isolated user-code execution) | Planned | — |
@@ -85,39 +85,42 @@ curl http://localhost:8000/submissions/<submission_id>
 | `GET` | `/` | `200 OK` | Root greeting (`{"message": "MiniJudge is running!"}`) |
 | `GET` | `/health` | `200 OK` | Liveness check (`{"status": "ok"}`) |
 | `POST` | `/submissions` | `201 Created` | Validate `SubmissionRequest` (`language`, non-empty `source_code`, `problem_id`), assign UUID, store with verdict `Pending` |
-| `GET` | `/submissions` | `200 OK` | Return all stored submissions |
+| `GET` | `/submissions` | `200 OK` | Return stored submissions ordered newest first (`created_at DESC`) |
 | `GET` | `/submissions/{submission_id}` | `200 OK` / `404` | Return submission by ID or `404 Not Found` |
 
-`Verdict` enum values defined in [app/model.py](app/model.py): `Pending`, `Accepted`, `Wrong Answer`, `Compile Error`, `Runtime Error`, `Time Limit Exceeded`, `Output Limit Exceeded`.
+`Verdict` enum values defined in [app/model.py](app/model.py): `Pending`, `Judging`, `Accepted`, `Wrong Answer`, `Compile Error`, `Runtime Error`, `Time Limit Exceeded`, `Output Limit Exceeded`.
+
+By default, the SQLite database is stored at `app/minijudge.db` (configurable via `MINIJUDGE_DB_PATH`).
 
 ## Architecture
 
-### Current Structure (Levels 0–3)
+### Current Structure (Levels 0–4)
 
 ```mermaid
 flowchart LR
     Client -->|HTTP JSON| API["app/main.py (FastAPI)"]
-    API --> Store["app/store.py (in-memory dict + app/submissions.json)"]
+    API -->|Raw parameterized SQL| DB[("app/database.py (SQLite WAL)")]
     Tests["tests/test_judge.py"] --> Judge["app/judge.py (g++ + subprocess, trusted only)"]
     Judge --> Problems["app/problems.py (hardcoded test cases)"]
 ```
 
-- [app/main.py](app/main.py) — FastAPI routes and `SubmissionRequest` Pydantic validation.
-- [app/model.py](app/model.py) — `Verdict` string enum shared across API storage and the judge.
-- [app/store.py](app/store.py) — Temporary in-memory `dict` persisted to `app/submissions.json` (to be replaced by SQLite in Level 4).
+- [app/main.py](app/main.py) — FastAPI routes, lifespan DB initialization, and `SubmissionRequest` Pydantic validation.
+- [app/model.py](app/model.py) — `Verdict` string enum shared across API persistence and the judge.
+- [app/database.py](app/database.py) — SQLite persistence using raw parameterized SQL, WAL mode, `list_submissions()`, `update_verdict()`, and `BEGIN IMMEDIATE` atomic `claim_pending_submission()`.
 - [app/problems.py](app/problems.py) — Hardcoded `Problem` and `TestCase` definitions (`"1"` A+B Problem, `"2"` Hello World, `"3"` Sum of Array).
 - [app/judge.py](app/judge.py) — Standalone C++17 compiler/runner (`judge_submission`, `normalize_output`) using `tempfile.TemporaryDirectory` and `subprocess.run`.
-- [tests/test_main.py](tests/test_main.py) — FastAPI `TestClient` tests for API endpoints and validation.
+- [tests/test_main.py](tests/test_main.py) — FastAPI `TestClient` tests for API endpoints, validation, and restart persistence.
+- [tests/test_database.py](tests/test_database.py) — Unit and concurrency tests for SQLite schema, WAL mode, SQL injection resistance, and atomic claiming.
 - [tests/test_judge.py](tests/test_judge.py) — Unit/integration tests for `judge_submission`, `normalize_output`, and temp directory cleanup.
 
-See [docs/architecture.md](docs/architecture.md) for the target architecture (Levels 4–9) and module contracts.
+See [docs/architecture.md](docs/architecture.md) for the target architecture (Levels 5–9) and module contracts.
 
 ## Architecture Decision Records
 
 Significant design choices and postponed technologies are documented in [docs/decisions/](docs/decisions/README.md):
 
 - [ADR-001: FastAPI and Pydantic for the HTTP API](docs/decisions/001-fastapi-and-pydantic-for-api.md)
-- [ADR-002: Temporary JSON-Backed Dictionary Store Before SQLite](docs/decisions/002-temporary-json-store-before-sqlite.md)
+- [ADR-002: Temporary JSON-Backed Dictionary Store Before SQLite](docs/decisions/002-temporary-json-store-before-sqlite.md) *(Superseded by ADR-004)*
 - [ADR-003: Standalone C++17 Judging Module and Host-Execution Boundary](docs/decisions/003-standalone-cpp-judge-and-host-execution-boundary.md)
 - [ADR-004: SQLite with Raw SQL Instead of PostgreSQL or an ORM](docs/decisions/004-sqlite-with-raw-sql-for-persistence.md)
 - [ADR-005: Docker Container Sandbox and Separate Polling Worker](docs/decisions/005-docker-sandbox-and-polling-worker.md)
