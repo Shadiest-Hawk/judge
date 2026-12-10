@@ -135,4 +135,4 @@ Keep [CHANGELOG.md](CHANGELOG.md) in the repository as the public record of ship
 
 ## Agent Skills
 
-Agent skills may be installed locally under `.agents/skills/` by the Library Skills tool. These files are local tooling and are ignored by Git; they are not installed by `uv` itself. Install or refresh skills with `uvx library-skills` after setting up project dependencies. The installed skills depend on the local environment and are not required to run MiniJudge.
+Workflow skills are tracked in `.agents/skills/` (with `.claude/skills/` symlinks and `skills-lock.json`). Package-provided skills such as `.agents/skills/fastapi` and `.agents/skills/library-skills/` are local tooling managed by the Library Skills tool and are ignored by Git; they are not installed by `uv` itself. Install or refresh package skills with `uvx library-skills` after setting up project dependencies. None of the agent skills are required to run MiniJudge.

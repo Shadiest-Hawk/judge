@@ -22,5 +22,9 @@ experiment/
 /plan.md
 /prompt.md
 
-# Locally installed agent skills (including package-provided symlinks)
-/.agents/
+# Package-provided skills managed locally by library-skills (.venv symlinks)
+/.agents/skills/fastapi
+/.agents/skills/library-skills/
+
+# Local git worktrees
+/.worktrees/
