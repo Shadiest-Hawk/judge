@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.database import init_db
+from app.database import claim_pending_submission, init_db, save_submission, update_verdict
 from app.main import app
 
 client = TestClient(app)
@@ -179,3 +179,75 @@ def test_fresh_startup_initializes_database(
         )
 
     assert response.status_code == 201
+
+
+def test_api_reflects_judging_state_written_by_separate_connections(isolated_db: Path) -> None:
+    payload = {"language": "cpp", "source_code": "// stored only: café\n", "problem_id": "001"}
+    created = client.post("/submissions", json=payload)
+    assert created.status_code == 201
+    pending = created.json()
+    submission_id = pending["submission_id"]
+    assert pending == {
+        **payload,
+        "submission_id": submission_id,
+        "verdict": "Pending",
+        "failed_test_case": None,
+        "error_message": None,
+        "created_at": pending["created_at"],
+        "started_judging_at": None,
+        "judged_at": None,
+    }
+    assert pending["created_at"]
+
+    claimed = claim_pending_submission(db_path=isolated_db)
+    assert claimed is not None
+    assert claimed["id"] == submission_id
+    assert claimed["started_judging_at"]
+    judging = {
+        **pending,
+        "verdict": "Judging",
+        "started_judging_at": claimed["started_judging_at"],
+    }
+    detail = client.get(f"/submissions/{submission_id}")
+    assert detail.status_code == 200
+    assert detail.json() == judging
+
+    updated = update_verdict(
+        submission_id, "Wrong Answer", 2, "Expected 30, got 31", db_path=isolated_db
+    )
+    assert updated is not None
+    assert updated["judged_at"]
+    finished = {
+        **judging,
+        "verdict": "Wrong Answer",
+        "failed_test_case": 2,
+        "error_message": "Expected 30, got 31",
+        "judged_at": updated["judged_at"],
+    }
+    listing = client.get("/submissions")
+    assert listing.status_code == 200
+    assert listing.json() == [finished]
+
+
+def test_api_lists_submissions_by_creation_time(isolated_db: Path) -> None:
+    empty = client.get("/submissions")
+    assert empty.status_code == 200
+    assert empty.json() == []
+
+    # Insert out of chronological order so creation order cannot pass this check.
+    for submission_id, created_at in (
+        ("newer", "2026-12-10T10:00:01+00:00"),
+        ("older", "2026-12-10T10:00:00+00:00"),
+    ):
+        save_submission(
+            "1",
+            "cpp",
+            "// stored",
+            submission_id=submission_id,
+            created_at=created_at,
+            db_path=isolated_db,
+        )
+
+    response = client.get("/submissions")
+    assert response.status_code == 200
+    assert [row["submission_id"] for row in response.json()] == ["newer", "older"]

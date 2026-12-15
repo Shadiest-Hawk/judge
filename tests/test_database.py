@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from app.database import (
+    DEFAULT_DB_PATH,
     claim_pending_submission,
+    get_db_path,
     get_submission,
     init_db,
     list_submissions,
@@ -229,3 +231,102 @@ def test_claim_pending_submission_is_atomic_under_concurrency(tmp_path: Path) ->
     assert len(claimed_ids) == 3
     assert set(claimed_ids) == created_ids
     assert results.count(None) == worker_count - 3
+
+
+@pytest.mark.parametrize("env_value", [None, ""], ids=["unset", "empty"])
+def test_get_db_path_uses_default_without_override(
+    monkeypatch: pytest.MonkeyPatch, env_value: str | None
+) -> None:
+    if env_value is None:
+        monkeypatch.delenv("MINIJUDGE_DB_PATH", raising=False)
+    else:
+        monkeypatch.setenv("MINIJUDGE_DB_PATH", env_value)
+
+    assert get_db_path() == DEFAULT_DB_PATH
+
+
+def test_duplicate_submission_id_rolls_back_insert(memory_conn: sqlite3.Connection) -> None:
+    original = save_submission("1", "cpp", "// original", submission_id="same", conn=memory_conn)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        save_submission("2", "cpp", "// duplicate", submission_id="same", conn=memory_conn)
+
+    assert list_submissions(conn=memory_conn) == [original]
+    # A failed insert must leave the caller's connection ready for another write.
+    saved = save_submission("2", "cpp", "// next", conn=memory_conn)
+    assert get_submission(saved["id"], conn=memory_conn) == saved
+
+
+def test_update_verdict_rejects_invalid_value_without_changing_row(
+    memory_conn: sqlite3.Connection,
+) -> None:
+    original = save_submission("1", "cpp", "// pending", conn=memory_conn)
+
+    with pytest.raises(ValueError):
+        update_verdict(original["id"], "Invalid", conn=memory_conn)
+
+    assert get_submission(original["id"], conn=memory_conn) == original
+
+
+@pytest.mark.parametrize("operation", ["claim", "update_verdict"])
+def test_failed_update_rolls_back_and_leaves_submission_claimable(
+    memory_conn: sqlite3.Connection, operation: str
+) -> None:
+    original = save_submission("1", "cpp", "// pending", conn=memory_conn)
+    # AFTER UPDATE with FAIL leaves the row changed until the transaction rolls back.
+    memory_conn.execute(
+        """
+        CREATE TEMP TRIGGER reject_update AFTER UPDATE ON submissions
+        BEGIN
+            SELECT RAISE(FAIL, 'forced write failure');
+        END
+        """
+    )
+
+    with pytest.raises(sqlite3.IntegrityError, match="forced write failure"):
+        if operation == "claim":
+            claim_pending_submission(conn=memory_conn)
+        else:
+            update_verdict(original["id"], Verdict.ACCEPTED, conn=memory_conn)
+
+    assert not memory_conn.in_transaction
+    assert get_submission(original["id"], conn=memory_conn) == original
+
+    memory_conn.execute("DROP TRIGGER reject_update")
+    claimed = claim_pending_submission(conn=memory_conn)
+    assert claimed is not None
+    assert claimed["id"] == original["id"]
+    assert claimed["verdict"] == Verdict.JUDGING.value
+
+
+def test_claim_and_pagination_break_timestamp_ties_by_insertion_order(
+    memory_conn: sqlite3.Connection,
+) -> None:
+    timestamp = "2026-12-10T10:00:00+00:00"
+    for submission_id, verdict in (
+        ("finished", "Accepted"),
+        ("z-first", "Pending"),
+        ("a-second", "Pending"),
+    ):
+        save_submission(
+            "1",
+            "cpp",
+            "// stored",
+            submission_id=submission_id,
+            verdict=verdict,
+            created_at=timestamp,
+            conn=memory_conn,
+        )
+
+    assert list_submissions(limit=0, conn=memory_conn) == []
+    assert list_submissions(offset=3, conn=memory_conn) == []
+    for offset, expected_id in enumerate(("a-second", "z-first", "finished")):
+        page = list_submissions(limit=1, offset=offset, conn=memory_conn)
+        assert [row["id"] for row in page] == [expected_id]
+
+    for expected_id in ("z-first", "a-second"):
+        claimed = claim_pending_submission(conn=memory_conn)
+        assert claimed is not None
+        assert claimed["id"] == expected_id
+
+    assert claim_pending_submission(conn=memory_conn) is None
