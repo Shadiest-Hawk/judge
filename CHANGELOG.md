@@ -15,6 +15,19 @@ All notable changes to MiniJudge are documented in this file.
 - Updated `app/store.py` to use `datetime.now(UTC)` instead of `datetime.now(timezone.utc)`.
 - Updated `.gitignore` to ignore SQLite database files (`*.db`, `*.db-wal`, `*.db-shm`) and scratch learning scripts (`experiment/`).
 
+## [0.2.0] - 2026-12-15
+
+### Added
+- Completed Level 4 SQLite persistence in `app/database.py` using raw parameterized SQL, WAL mode, and atomic pending-submission claiming; added SQLite unit and concurrency coverage in `tests/test_database.py`.
+- `Verdict.JUDGING` lifecycle state in `app/model.py`.
+
+### Changed
+- Updated `app/main.py` and `tests/test_main.py` to persist submissions in SQLite with FastAPI lifespan initialization and `MINIJUDGE_DB_PATH` configuration.
+- Marked ADR-002 as superseded by ADR-004 (`docs/decisions/`).
+
+### Removed
+- Retired the temporary JSON-backed submission store in favor of SQLite.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

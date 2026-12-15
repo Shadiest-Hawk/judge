@@ -8,6 +8,7 @@ class Verdict(str, Enum):
     """Lifecycle and evaluation states for a code submission."""
 
     PENDING = "Pending"
+    JUDGING = "Judging"
     ACCEPTED = "Accepted"
     WRONG_ANSWER = "Wrong Answer"
     COMPILE_ERROR = "Compile Error"

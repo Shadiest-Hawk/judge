@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import ClassVar
 
 from app.model import Verdict
 from app.problems import Problem, TestCase
@@ -20,7 +21,7 @@ DEFAULT_COMPILE_TIMEOUT = 30.0
 class TestCaseResult:
     """Outcome of running a compiled submission against a single test case."""
 
-    __test__ = False
+    __test__: ClassVar[bool] = False
     test_case_number: int
     verdict: Verdict
     actual_output: str = ""
@@ -41,7 +42,7 @@ def normalize_output(output: str) -> list[str]:
     """Split output into lines, strip trailing whitespace per line, and drop trailing empty lines."""
     lines = [line.rstrip() for line in output.splitlines()]
     while lines and lines[-1] == "":
-        lines.pop()
+        del lines[-1]
     return lines
 
 
@@ -54,6 +55,7 @@ def _compile_cpp(source_path: Path, binary_path: Path) -> str | None:
             text=True,
             errors="replace",
             timeout=DEFAULT_COMPILE_TIMEOUT,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return f"Compilation timed out after {DEFAULT_COMPILE_TIMEOUT}s"
@@ -78,6 +80,7 @@ def _run_test_case(
             text=True,
             errors="replace",
             timeout=time_limit,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return TestCaseResult(
@@ -126,7 +129,7 @@ def judge_submission(
         tmp_path = Path(tmpdir)
         source_path = tmp_path / "solution.cpp"
         binary_path = tmp_path / "solution"
-        source_path.write_text(source_code, encoding="utf-8")
+        _ = source_path.write_text(source_code, encoding="utf-8")
 
         compile_error = _compile_cpp(source_path, binary_path)
         if compile_error is not None:

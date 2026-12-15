@@ -1,7 +1,7 @@
 # ADR-002: Use a Temporary JSON-Backed Dict Store Before SQLite
 
 ## Status
-Accepted (Temporary for Levels 1–3; planned to be superseded by [ADR-004](004-sqlite-with-raw-sql-for-persistence.md) in Level 4)
+Superseded by [ADR-004](004-sqlite-with-raw-sql-for-persistence.md) (2026-12-10: `app/store.py` retired in Level 4 and replaced by SQLite in `app/database.py`)
 
 ## Date
 2026-11-23

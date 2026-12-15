@@ -1,7 +1,7 @@
 # ADR-004: Use SQLite with Raw SQL Instead of PostgreSQL or an ORM
 
 ## Status
-Accepted (Architecture locked in the private learning roadmap; scheduled for implementation in Level 4, replacing [ADR-002](002-temporary-json-store-before-sqlite.md))
+Accepted (Implemented in Level 4 via `app/database.py`, superseding [ADR-002](002-temporary-json-store-before-sqlite.md))
 
 ## Date
 2026-11-23
@@ -28,4 +28,4 @@ Use **SQLite** via Python's standard library `sqlite3` module with **raw paramet
 - Zero external database dependencies (`sqlite3` is in Python's stdlib) and in-memory `:memory:` databases make database unit tests fast.
 - `PRAGMA journal_mode=WAL` lets the API read submissions concurrently while the worker writes verdicts.
 - SQLite allows only one writer at a time; under heavy multi-worker write contention, callers may encounter lock waits or `database is locked` errors unless retry/backoff is added or the database is migrated to PostgreSQL.
-- `app/store.py` (`submissions.json`) will be retired and [ADR-002](002-temporary-json-store-before-sqlite.md) marked superseded once `app/database.py` is implemented in Level 4.
+- `app/store.py` (`submissions.json`) was retired and [ADR-002](002-temporary-json-store-before-sqlite.md) marked superseded when `app/database.py` landed in Level 4.

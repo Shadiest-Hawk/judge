@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import ClassVar
 
 
 # Frozen is equivalent of const in cpp
@@ -7,7 +8,7 @@ from dataclasses import dataclass
 class TestCase:
     """Single input/expected-output pair for a problem."""
 
-    __test__ = False
+    __test__: ClassVar[bool] = False
     input_data: str
     expected_output: str
 

@@ -1,48 +1,53 @@
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 
+from app.database import claim_pending_submission, init_db, save_submission, update_verdict
 from app.main import app
-from app.store import submissions
 
 client = TestClient(app)
 
-import pytest
 
-# A fixture is a function that pytest can execute as part of preparing a test.
-# autouse = True tells pytest to run the fixture automatically for each applicable test in its scope,
-# even when the test doesn't explicitly request it.
 @pytest.fixture(autouse=True)
-def clear_submissions():
-    submissions.clear()
+def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the API at a fresh per-test SQLite database file."""
+    db_path = tmp_path / "test_minijudge.db"
+    monkeypatch.setenv("MINIJUDGE_DB_PATH", str(db_path))
+    init_db(db_path)
+    return db_path
 
-def test_root():
+
+def test_root() -> None:
     response = client.get("/")
 
     assert response.status_code == 200
     assert response.json() == {"message": "MiniJudge is running!"}
 
 
-def test_health_check():
+def test_health_check() -> None:
     response = client.get("/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
-def test_valid_submission():
+def test_valid_submission() -> None:
     response = client.post(
         "/submissions",
         json={
             "language": "cpp",
             "source_code": "int main() { return 0; }",
-            "problem_id": "001"
+            "problem_id": "001",
         },
     )
 
     assert response.status_code == 201
     assert response.json()["language"] == "cpp"
+    assert response.json()["verdict"] == "Pending"
 
 
-def test_empty_source_code():
+def test_empty_source_code() -> None:
     response = client.post(
         "/submissions",
         json={
@@ -54,7 +59,7 @@ def test_empty_source_code():
     assert response.status_code == 422
 
 
-def test_missing_problem_id():
+def test_missing_problem_id() -> None:
     response = client.post(
         "/submissions",
         json={
@@ -66,19 +71,19 @@ def test_missing_problem_id():
     assert response.status_code == 422
 
 
-def test_missing_language():
+def test_missing_language() -> None:
     response = client.post(
         "/submissions",
         json={
             "source_code": "int main() { return 0; }",
-            "problem_id": "001"
+            "problem_id": "001",
         },
     )
 
     assert response.status_code == 422
 
 
-def test_list_submissions():
+def test_list_submissions() -> None:
     client.post(
         "/submissions",
         json={
@@ -91,11 +96,11 @@ def test_list_submissions():
     response = client.get("/submissions")
 
     assert response.status_code == 200
-    assert len(response.json()) >= 1
-    assert response.json()[-1]["problem_id"] == "001"
+    assert len(response.json()) == 1
+    assert response.json()[0]["problem_id"] == "001"
 
 
-def test_get_existing_submission():
+def test_get_existing_submission() -> None:
     created = client.post(
         "/submissions",
         json={
@@ -114,14 +119,14 @@ def test_get_existing_submission():
     assert response.json()["verdict"] == "Pending"
 
 
-def test_get_nonexistent_submission():
+def test_get_nonexistent_submission() -> None:
     response = client.get("/submissions/nonexistent-id")
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Submission not found"
 
 
-def test_create_submission_returns_201():
+def test_create_submission_returns_201() -> None:
     response = client.post(
         "/submissions",
         json={
@@ -133,3 +138,116 @@ def test_create_submission_returns_201():
 
     assert response.status_code == 201
     assert "submission_id" in response.json()
+
+
+def test_submissions_persist_across_client_restarts() -> None:
+    with TestClient(app) as first_client:
+        created = first_client.post(
+            "/submissions",
+            json={
+                "language": "cpp",
+                "source_code": "int main() { return 0; }",
+                "problem_id": "1",
+            },
+        )
+        assert created.status_code == 201
+        submission_id = created.json()["submission_id"]
+
+    with TestClient(app) as second_client:
+        fetched = second_client.get(f"/submissions/{submission_id}")
+        assert fetched.status_code == 200
+        assert fetched.json()["submission_id"] == submission_id
+        assert fetched.json()["verdict"] == "Pending"
+
+
+def test_fresh_startup_initializes_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "fresh_startup.db"
+    monkeypatch.setenv("MINIJUDGE_DB_PATH", str(db_path))
+    assert not db_path.exists()
+
+    with TestClient(app) as startup_client:
+        assert db_path.is_file()
+        response = startup_client.post(
+            "/submissions",
+            json={
+                "language": "cpp",
+                "source_code": "int main() { return 0; }",
+                "problem_id": "1",
+            },
+        )
+
+    assert response.status_code == 201
+
+
+def test_api_reflects_judging_state_written_by_separate_connections(isolated_db: Path) -> None:
+    payload = {"language": "cpp", "source_code": "// stored only: café\n", "problem_id": "001"}
+    created = client.post("/submissions", json=payload)
+    assert created.status_code == 201
+    pending = created.json()
+    submission_id = pending["submission_id"]
+    assert pending == {
+        **payload,
+        "submission_id": submission_id,
+        "verdict": "Pending",
+        "failed_test_case": None,
+        "error_message": None,
+        "created_at": pending["created_at"],
+        "started_judging_at": None,
+        "judged_at": None,
+    }
+    assert pending["created_at"]
+
+    claimed = claim_pending_submission(db_path=isolated_db)
+    assert claimed is not None
+    assert claimed["id"] == submission_id
+    assert claimed["started_judging_at"]
+    judging = {
+        **pending,
+        "verdict": "Judging",
+        "started_judging_at": claimed["started_judging_at"],
+    }
+    detail = client.get(f"/submissions/{submission_id}")
+    assert detail.status_code == 200
+    assert detail.json() == judging
+
+    updated = update_verdict(
+        submission_id, "Wrong Answer", 2, "Expected 30, got 31", db_path=isolated_db
+    )
+    assert updated is not None
+    assert updated["judged_at"]
+    finished = {
+        **judging,
+        "verdict": "Wrong Answer",
+        "failed_test_case": 2,
+        "error_message": "Expected 30, got 31",
+        "judged_at": updated["judged_at"],
+    }
+    listing = client.get("/submissions")
+    assert listing.status_code == 200
+    assert listing.json() == [finished]
+
+
+def test_api_lists_submissions_by_creation_time(isolated_db: Path) -> None:
+    empty = client.get("/submissions")
+    assert empty.status_code == 200
+    assert empty.json() == []
+
+    # Insert out of chronological order so creation order cannot pass this check.
+    for submission_id, created_at in (
+        ("newer", "2026-12-10T10:00:01+00:00"),
+        ("older", "2026-12-10T10:00:00+00:00"),
+    ):
+        save_submission(
+            "1",
+            "cpp",
+            "// stored",
+            submission_id=submission_id,
+            created_at=created_at,
+            db_path=isolated_db,
+        )
+
+    response = client.get("/submissions")
+    assert response.status_code == 200
+    assert [row["submission_id"] for row in response.json()] == ["newer", "older"]
