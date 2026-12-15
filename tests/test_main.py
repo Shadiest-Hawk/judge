@@ -158,3 +158,24 @@ def test_submissions_persist_across_client_restarts() -> None:
         assert fetched.status_code == 200
         assert fetched.json()["submission_id"] == submission_id
         assert fetched.json()["verdict"] == "Pending"
+
+
+def test_fresh_startup_initializes_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "fresh_startup.db"
+    monkeypatch.setenv("MINIJUDGE_DB_PATH", str(db_path))
+    assert not db_path.exists()
+
+    with TestClient(app) as startup_client:
+        assert db_path.is_file()
+        response = startup_client.post(
+            "/submissions",
+            json={
+                "language": "cpp",
+                "source_code": "int main() { return 0; }",
+                "problem_id": "1",
+            },
+        )
+
+    assert response.status_code == 201
