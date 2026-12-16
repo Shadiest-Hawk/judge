@@ -302,14 +302,27 @@ def test_list_submissions_supports_limit_and_offset() -> None:
     assert [row["submission_id"] for row in page.json()] == [created_ids[-2]]
 
 
+def test_list_submissions_accepts_max_sqlite_offset() -> None:
+    response = client.get("/submissions", params={"offset": 9_223_372_036_854_775_807})
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
 @pytest.mark.parametrize(
     ("params", "invalid_value"),
     [
         ({"limit": 0}, "zero limit"),
         ({"limit": 101}, "limit over maximum"),
         ({"offset": -1}, "negative offset"),
+        ({"offset": 9_223_372_036_854_775_808}, "offset over signed 64-bit max"),
     ],
-    ids=["zero-limit", "limit-over-maximum", "negative-offset"],
+    ids=[
+        "zero-limit",
+        "limit-over-maximum",
+        "negative-offset",
+        "offset-over-max-sqlite-int",
+    ],
 )
 def test_list_submissions_rejects_invalid_pagination(
     params: dict[str, int], invalid_value: str

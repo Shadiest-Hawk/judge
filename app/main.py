@@ -103,11 +103,15 @@ def create_submission(
     return _serialize_submission(record)
 
 
+# SQLite binds integer parameters as signed 64-bit integers; larger offsets raise OverflowError.
+_SQLITE_MAX_INT = 2**63 - 1
+
+
 @app.get("/submissions", response_model=list[SubmissionResponse])
 def list_submissions(
     db_path: DbPathDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=_SQLITE_MAX_INT)] = 0,
 ) -> list[SubmissionResponse]:
     """Return a page of stored submissions ordered newest first."""
     return [
