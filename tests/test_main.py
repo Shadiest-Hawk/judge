@@ -32,6 +32,35 @@ def test_health_check() -> None:
     assert response.json() == {"status": "ok"}
 
 
+def test_list_problems_returns_public_metadata() -> None:
+    response = client.get("/problems")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"problem_id": "1", "title": "A+B Problem"},
+        {"problem_id": "2", "title": "Hello World"},
+        {"problem_id": "3", "title": "Sum of Array"},
+    ]
+
+
+def test_problem_detail_hides_expected_outputs() -> None:
+    response = client.get("/problems/1")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["problem_id"] == "1"
+    assert body["title"] == "A+B Problem"
+    assert body["test_cases"][0] == {"input_data": "1 2\n"}
+    assert all("expected_output" not in test_case for test_case in body["test_cases"])
+
+
+def test_get_nonexistent_problem() -> None:
+    response = client.get("/problems/nonexistent")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Problem not found"
+
+
 def test_valid_submission() -> None:
     response = client.post(
         "/submissions",
@@ -251,3 +280,40 @@ def test_api_lists_submissions_by_creation_time(isolated_db: Path) -> None:
     response = client.get("/submissions")
     assert response.status_code == 200
     assert [row["submission_id"] for row in response.json()] == ["newer", "older"]
+
+
+def test_list_submissions_supports_limit_and_offset() -> None:
+    created_ids = []
+    for index in range(3):
+        response = client.post(
+            "/submissions",
+            json={
+                "language": "cpp",
+                "source_code": f"// submission {index}",
+                "problem_id": "1",
+            },
+        )
+        assert response.status_code == 201
+        created_ids.append(response.json()["submission_id"])
+
+    page = client.get("/submissions", params={"limit": 1, "offset": 1})
+
+    assert page.status_code == 200
+    assert [row["submission_id"] for row in page.json()] == [created_ids[-2]]
+
+
+@pytest.mark.parametrize(
+    ("params", "invalid_value"),
+    [
+        ({"limit": 0}, "zero limit"),
+        ({"limit": 101}, "limit over maximum"),
+        ({"offset": -1}, "negative offset"),
+    ],
+    ids=["zero-limit", "limit-over-maximum", "negative-offset"],
+)
+def test_list_submissions_rejects_invalid_pagination(
+    params: dict[str, int], invalid_value: str
+) -> None:
+    response = client.get("/submissions", params=params)
+
+    assert response.status_code == 422, invalid_value
