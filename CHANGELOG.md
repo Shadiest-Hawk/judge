@@ -15,6 +15,12 @@ All notable changes to MiniJudge are documented in this file.
 - Updated `app/store.py` to use `datetime.now(UTC)` instead of `datetime.now(timezone.utc)`.
 - Updated `.gitignore` to ignore SQLite database files (`*.db`, `*.db-wal`, `*.db-shm`) and scratch learning scripts (`experiment/`).
 
+## [0.3.0] - 2026-12-15
+
+### Added
+- Level 5 storage-only API endpoints for listing problems and returning problem metadata with test inputs while filtering expected outputs; added submission pagination and Pydantic response models in `app/schemas.py`.
+- ADR-006 documenting the Level 5 submission management API contract and its storage-only execution boundary.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
